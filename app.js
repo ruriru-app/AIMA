@@ -50,13 +50,21 @@ function render(){
   if(tab==='home')renderHome();if(tab==='lists')renderLists();if(tab==='notice')renderNotice();
   if(!$('#rest').hidden)updateRest();
 }
+function clockHands(hours, minutes){
+  const hourAngle = (hours % 12) * 30 + minutes / 2;
+  return `<svg class="hands" viewBox="0 0 100 100" aria-hidden="true">
+    <line x1="50" y1="50" x2="50" y2="28" stroke-width="5" vector-effect="non-scaling-stroke" transform="rotate(${hourAngle} 50 50)"/>
+    <line x1="50" y1="50" x2="50" y2="18" stroke-width="3" vector-effect="non-scaling-stroke" transform="rotate(${minutes * 6} 50 50)"/>
+    <circle cx="50" cy="50" r="3.7" fill="#987324" stroke="none"/>
+  </svg>`;
+}
 function renderHome(){
   const d=now(),next=nextEvent(),day=dateKey(d),time=next?.time||timeKey(d),[hh,mm]=time.split(':').map(Number);
   const hint=next?(next.day===day?'今日':clockDay(next.day))+' · '+labelOf(planFor(next)):'次の予定を登録しましょう';
   const items=events(state.plans,d),plans=state.plans.filter(p=>!p.date||p.date>=day);
   const reminder=state.synced!==null&&state.synced!==state.revision;
   $('#app').innerHTML='<p class="kicker">'+d.getFullYear()+'年'+(d.getMonth()+1)+'月'+d.getDate()+'日（'+DAYS[d.getDay()]+'）</p><h1>休憩の予定表</h1>'+
-  '<section class="hero"><div class="heroText"><p class="kicker">'+(next?'次の休憩':'現在時刻')+'</p><div class="heroTime">'+time+'</div><p>'+h(hint)+'</p></div><div class="dial" aria-hidden="true"><i class="hand hour" style="transform:rotate('+((hh%12)*30+mm/2)+'deg)"></i><i class="hand" style="transform:rotate('+(mm*6)+'deg)"></i></div></section>'+
+  '<section class="hero"><div class="heroText"><p class="kicker">'+(next?'次の休憩':'現在時刻')+'</p><div class="heroTime">'+time+'</div><p>'+h(hint)+'</p></div><div class="dial" aria-hidden="true">'+clockHands(hh,mm)+'</div></section>'+
   '<div class="actions">'+button('weekly','<span class="tileIcon">'+icon('calendar')+'</span>計画を立てる','actionCard')+button('today','<span class="tileIcon gold">'+icon('sun')+'</span>今日取り組む','actionCard')+'</div>'+
   '<div class="standby"><div><b>'+ (armed?'再生待機中':'画面を開いて自動再生')+'</b><p class="sub">'+(armed?'予定時刻にチャイムと画面でお知らせします。':'待機を開始すると確認音が鳴ります。')+'</p></div>'+button('arm',armed?'待機を終了':'待機を開始',armed?'outline':'primary')+'</div>'+
   (reminder?'<p class="hint">変更した予定をロック中の通知にも反映してください。 '+button('notice','通知設定','textBtn')+'</p>':'')+
@@ -104,10 +112,20 @@ function chooseVideos(){
 function beginEditor(single,id){
  const old=getList(id);editor=old?{...old,items:old.items.map(i=>({...i})),blobs:new Map()}:{id:uid(),single,name:'',items:[],blobs:new Map()};showEditor();
 }
+function playlistItemPicker(){
+ const lists=state.lists.filter(list=>!list.single && list.items.length);
+ if(!lists.length)return '<p class="hint">再生リストを保存すると、ここからも1曲・1本を選べます。</p>';
+ const groups=lists.map(list=>{
+   const options=list.items.map(item=>'<option value="'+h(item.id)+'">'+h(item.title)+'（'+videoLabel(item)+'）</option>');
+   return '<optgroup label="'+h(list.name)+'" data-list-id="'+h(list.id)+'">'+options.join('')+'</optgroup>';
+ });
+ return '<label class="labels" for="playlistItem">再生リストから選ぶ</label><select id="playlistItem"><option value="">曲・動画を選択</option>'+groups.join('')+'</select>';
+}
 function showEditor(){
  const ed=editor;
  openForm(ed.single?'1曲・1本を選ぶ':'再生リストを編集',(ed.single?'':'<label class="labels" for="listName">リスト名</label><input id="listName" placeholder="例：勉強の合間に聴く音楽" maxlength="80" value="'+h(ed.name)+'">')+
  '<ol class="items">'+ed.items.map((i,n)=>'<li><small>'+ (n+1)+' · '+videoLabel(i)+'</small><input data-itemtitle="'+i.id+'" aria-label="曲名・動画名" maxlength="120" value="'+h(i.title)+'"><div class="btnrow">'+(!ed.single?button('up','上へ','textBtn','data-index="'+n+'" '+(n?'':'disabled'))+button('down','下へ','textBtn','data-index="'+n+'" '+(n===ed.items.length-1?'disabled':'')):'')+button('removeItem','取り除く','textBtn','data-index="'+n+'"')+'</div></li>').join('')+'</ol>'+
+ (ed.single&&!ed.items.length?playlistItemPicker():'')+
  (!ed.single||!ed.items.length?'<label class="labels" for="urlField">YouTubeのリンク</label><div class="row"><input id="urlField" type="url" inputmode="url" placeholder="https://youtu.be/…">'+button('addLink','追加','soft')+'</div><label class="labels" for="fileField">音楽・動画ファイルを選択</label><input id="fileField" type="file" accept="audio/*,video/*,.mp3,.m4a,.aac,.wav,.flac,.ogg,.aiff,.mov,.m4v,.mp4" '+(ed.single?'':'multiple')+'><p class="hint">選んだファイルはこの端末に保存します。</p>':'')+
  button('saveList',draft?(ed.single?'これを使う':'このリストを使う'):'リストを保存','primary wide')+(draft?button('backVideo','音楽・動画の選択に戻る','textBtn wide'):'')+
  (!draft&&getList(ed.id)?button('deleteList','このリストを削除','danger wide'):''));
@@ -137,7 +155,18 @@ async function saveList(){
 }
 async function savePlan(){
  const d=draft;validateTimes();const p={id:d.id,created:d.created,date:d.type==='today'?d.date:null,days:d.type==='weekly'?d.days:[],times:d.times,list:d.list,mode:d.mode};
- await change((s,files)=>{if(d.pending)putList(s,d.pending);if(!s.lists.some(l=>l.id===p.list))throw Error('音楽・動画を選び直してください。');const i=s.plans.findIndex(x=>x.id===p.id);if(i<0)s.plans.push(p);else s.plans[i]=p;s.revision=uid();housekeeping(s,files)},d.pending?d.files:[]);
+ await change((s,files)=>{
+   if(d.pending){
+     const item=d.pending.single && d.pending.items[0];
+     if(item?.kind==='file' && !d.files.has(item.id) && !s.lists.some(l=>l.items.some(i=>i.id===item.id))){
+       throw Error('選んだファイルが再生リストから削除されました。音楽・動画を選び直してください。');
+     }
+     putList(s,d.pending);
+   }
+   if(!s.lists.some(l=>l.id===p.list))throw Error('音楽・動画を選び直してください。');
+   const i=s.plans.findIndex(x=>x.id===p.id);if(i<0)s.plans.push(p);else s.plans[i]=p;
+   s.revision=uid();housekeeping(s,files);
+ },d.pending?d.files:[]);
  closeForm();tab='home';view=d.type==='weekly'?'all':'today';render();
  if(state.synced!==null)afterChangeNotice();else toast('予定を登録しました。');
 }
@@ -329,6 +358,13 @@ document.addEventListener('change',e=>{
  try{
  if(e.target.id==='listSel'&&draft){draft.pending=null;draft.files=null;draft.list=e.target.value;chooseVideos()}
  if(e.target.id==='mode'&&draft)draft.mode=e.target.value;
+ if(e.target.id==='playlistItem' && editor?.single && e.target.value){
+   const option=e.target.selectedOptions[0];
+   const item=getList(option.parentElement.dataset.listId)?.items.find(i=>i.id===option.value);
+   if(!item){showEditor();throw Error('再生リストが更新されました。選び直してください。')}
+   editor.items=[{...item}];
+   showEditor();
+ }
  if(e.target.id==='fileField'&&editor){
    for(const f of e.target.files){
      const audio=f.type.startsWith('audio/')||/\.(mp3|m4a|aac|wav|flac|ogg|aiff)$/i.test(f.name);
