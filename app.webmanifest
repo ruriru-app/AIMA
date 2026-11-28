@@ -1,0 +1,20 @@
+{
+  "id": "./",
+  "start_url": "./",
+  "name": "AIMA",
+  "short_name": "AIMA",
+  "display": "standalone",
+  "icons": [
+    {
+      "src": "aima-peach-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "aima-peach-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ],
+  "scope": "./"
+}
