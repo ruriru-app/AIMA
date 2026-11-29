@@ -5,7 +5,7 @@
 <meta name="referrer" content="strict-origin-when-cross-origin"><title>AIMA</title>
 <meta name="apple-mobile-web-app-title" content="AIMA">
 <link rel="apple-touch-icon" sizes="180x180" href="aima-peach-180.png"><link rel="icon" type="image/png" sizes="32x32" href="aima-peach-32.png"><link rel="manifest" href="app.webmanifest">
-<link rel="stylesheet" href="style.css?v=2"><script defer src="theme.js"></script><script defer src="core.js"></script><script defer src="app.js?v=2"></script>
+<link rel="stylesheet" href="style.css?v=3"><script defer src="theme.js"></script><script defer src="core.js"></script><script defer src="app.js?v=3"></script>
 </head>
 <body>
 <header class="bar"><div class="frame brandrow"><div class="brand"><img src="aima-peach-180.png" width="34" height="34" alt="" style="border-radius:8px">AIMA</div><div class="headerActions"><details id="themePicker"><summary><span class="themeDot" aria-hidden="true"></span>カラー</summary><div class="themePanel"><h2>ベースカラー</h2><div id="themeChoices" role="group" aria-label="ベースカラー"></div></div></details><button id="helpBell" class="iconBtn" aria-label="通知設定">♧</button></div></div></header>
@@ -17,6 +17,6 @@
 <button id="startMovie" class="primary wide" hidden>▶ 再生する</button>
 <div id="screen"><video id="movie" playsinline controls preload="metadata" hidden></video><div id="ytMount" hidden></div></div>
 <p id="playNote" role="status"></p><a id="ytOutside" class="outline wide" target="_blank" rel="noopener noreferrer" hidden>YouTubeで開く</a><button id="aspectBtn" class="textBtn" hidden>縦長表示にする</button><button id="skipPlay" class="outline wide">待機画面に戻る</button></dialog>
-<section id="rest" hidden aria-label="待機画面"><div class="restBody"><span class="restSymbol" aria-hidden="true">✓</span><p class="kicker">AIMA</p><h1 id="restTitle">ひと息つけましたか？</h1><p class="restNext">次の予定</p><strong id="restTime"></strong><p id="restName"></p><button id="backHome" class="outline">予定表を見る</button></div></section>
+<section id="rest" hidden aria-label="待機画面"><div class="restBody"><span class="restSymbol" aria-hidden="true">✓</span><p class="kicker">AIMA</p><h1 id="restTitle">ひと息つけましたか？</h1><p class="restNext">次の予定</p><strong id="restTime"></strong><p id="restName"></p><button id="restReturn" data-return-tab="home" class="outline">予定表を見る</button></div></section>
 <div id="toast" role="status"></div>
 </body></html>

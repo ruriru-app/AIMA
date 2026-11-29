@@ -72,7 +72,18 @@ function renderHome(){
   (view==='today'?(items.length?'<div class="timeline">'+items.map(e=>{const p=planFor(e),r=state.history[e.key];return '<div class="event"><time>'+e.time+'</time><div class="grow"><b>'+h(labelOf(p))+'</b><span class="meta">'+(r?.done?'終了':r?'選択済み':p.date?'今日のみ':'繰り返し')+'</span></div>'+button('event',r?.done?'もう一度':e.at>Date.now()?'試し再生':'再生','textBtn','data-key="'+h(e.key)+'"')+'</div>'}).join('')+'</div>':'<div class="empty">今日の予定はまだありません。</div>'):
   (plans.length?plans.map(p=>'<div class="listcard split"><div class="grow"><b>'+h(labelOf(p))+'</b><p class="sub">'+h(summary(p))+'<br>'+h(p.times.join(' ・ '))+'</p></div>'+button('editPlan','編集','outline',idAttr(p.id))+'</div>').join(''):'<div class="empty">登録した予定がここに並びます。</div>'));
 }
-function renderLists(){const lists=state.lists.filter(l=>!l.single);$('#app').innerHTML='<div class="split"><h1>再生リスト</h1>'+button('newList','＋ 作成','primary')+'</div><p class="hint">よく使う音楽や動画をまとめて、予定から選べます。</p><div class="space">'+(lists.length?lists.map(l=>'<div class="listcard"><div class="split"><b>'+h(l.name)+'</b>'+button('editList','編集','outline',idAttr(l.id))+'</div><p class="sub">'+l.items.length+'件 · '+h(l.items.map(i=>i.title).join(' / '))+'</p></div>').join(''):'<div class="empty">再生リストはまだありません。</div>')+'</div>'}
+function renderLists(){
+  const cards=state.lists.filter(list=>!list.single).map(list=>{
+    const tracks=list.items.map(item=>{
+      const title=h(item.title);
+      const attrs=idAttr(list.id)+' data-item="'+h(item.id)+'" aria-label="'+title+'を再生"';
+      const label='<span class="trackInfo"><b>'+title+'</b><small>'+videoLabel(item)+'</small></span><span class="trackAction" aria-hidden="true">▶ 再生</span>';
+      return '<li>'+button('playItem',label,'trackButton',attrs)+'</li>';
+    });
+    return '<section class="listcard"><div class="split"><h2>'+h(list.name)+'</h2>'+button('editList','編集','outline',idAttr(list.id))+'</div><ul class="playlistTracks">'+tracks.join('')+'</ul></section>';
+  });
+  $('#app').innerHTML='<div class="split"><h1>再生リスト</h1>'+button('newList','＋ 作成','primary')+'</div><p class="hint">曲や動画をタップすると、今すぐ再生できます。</p><div class="space">'+(cards.join('')||'<div class="empty">再生リストはまだありません。</div>')+'</div>';
+}
 const helperName='AIMAPagesNotify';
 function renderNotice(){
  const ok=state.synced!==null&&state.synced===state.revision;
@@ -219,6 +230,14 @@ function updateRest(){
  const e=nextEvent();$('#restTime').textContent=e?(e.day===dateKey(now())?'':clockDay(e.day)+' ')+e.time:'予定なし';
  $('#restName').textContent=e?labelOf(planFor(e)):'';
 }
+function showRest(title,returnTab='home'){
+ $('#restTitle').textContent=title;
+ const back=$('#restReturn');
+ back.dataset.returnTab=returnTab;
+ back.textContent=returnTab==='lists'?'再生リストに戻る':'予定表を見る';
+ $('#rest').hidden=false;updateRest();
+ back.focus({preventScroll:true});
+}
 function clearPlayer(){
  launchToken++;layoutVideo=null;setTall(false);$('#aspectBtn').hidden=true;$('#dueCue').hidden=true; if(yt){try{yt.destroy()}catch{}yt=null}mount.replaceChildren();mount.hidden=true;
  movie.onended=movie.onerror=movie.onplaying=null;movie.pause();movie.removeAttribute('poster');movie.removeAttribute('src');movie.load();movie.hidden=true;
@@ -232,10 +251,9 @@ async function finishPlay(done){
  const e=playing;playing=null;clearPlayer();
  if($('#playDialog').open)$('#playDialog').close();
  if(!$('#formDialog').open){
-   $('#restTitle').textContent=done?'ひと息つけましたか？':'次の休憩まで待機中';
-   $('#rest').hidden=false;updateRest();
+   showRest(done?'ひと息つけましたか？':'次の休憩まで待機中',e.playlistName?'lists':'home');
  }
- try{if(done&&!e.preview)await change(s=>{if(s.history[e.key])s.history[e.key].done=true});render()}
+ try{if(done&&e.key&&!e.preview)await change(s=>{if(s.history[e.key])s.history[e.key].done=true});render()}
  catch(err){showError(err)}finally{finishing=false}
 }
 let ytPromise;
@@ -253,9 +271,9 @@ function youtubeAPI(){
 function manualPlay(text='「再生する」を押してください。'){
  $('#playNote').textContent=text;$('#startMovie').hidden=false;
 }
-async function openVideo(record,e,scheduled=false){
- const video=record.video;clearPlayer();playing=e;const token=launchToken;
- $('#rest').hidden=true;$('#playTitle').textContent=video.title;$('#playContext').textContent=(e.preview?'試し再生':e.time+' の休憩')+' · '+videoLabel(video);
+async function openVideo(video,e,scheduled=false){
+ clearPlayer();playing=e;const token=launchToken;
+ $('#rest').hidden=true;$('#playTitle').textContent=video.title;$('#playContext').textContent=(e.playlistName||(e.preview?'試し再生':e.time+' の休憩'))+' · '+videoLabel(video);
  if(video.kind==='yt'){
    layoutVideo=video.yt;
    const saved=localStorage.getItem('hitoiki.aspect.'+layoutVideo);
@@ -267,7 +285,7 @@ async function openVideo(record,e,scheduled=false){
  try{
    if(video.kind==='file'){
      const blob=await request(db.transaction('videos').objectStore('videos').get(video.id));
-     if(token!==launchToken)return;if(!blob)throw Error('ファイルが見つかりません。予定の編集から選び直してください。');
+     if(token!==launchToken)return;if(!blob)throw Error(e.playlistName?'ファイルが見つかりません。再生リストの編集から追加し直してください。':'ファイルが見つかりません。予定の編集から選び直してください。');
      if(video.audio)movie.poster='aima-peach-512.png';
      activeUrl=URL.createObjectURL(blob);movie.src=activeUrl;movie.hidden=false;movie.muted=false;
      movie.onended=()=>finishPlay(true);movie.onplaying=playbackStarted;
@@ -304,7 +322,7 @@ async function playEvent(e,automatic=false){
    const result=preview ? reserve(structuredClone(state),e) : await change(s=>reserve(s,e));
    if(preview)e={...e,preview:true};
    if(automatic&&(result.existing||document.hidden))return;
-   await openVideo(result.record,e,automatic);
+   await openVideo(result.record.video,e,automatic);
  }catch(err){showError(err)}finally{starting=false}
 }
 async function tick(){
@@ -337,7 +355,7 @@ async function handleRoute(){
    if(dateKey(anchor)===dateKey(now())&&timeKey(now())<t)anchor.setDate(anchor.getDate()-(daily?1:7));
  }
  const e=events([p],anchor).find(x=>x.time===t);if(!e||e.at>Date.now()){toast('この通知の予定は見つかりませんでした。');return}
- if(state.history[e.key]?.done){$('#restTitle').textContent='この回の休憩は終了しました';$('#rest').hidden=false;updateRest();return}
+ if(state.history[e.key]?.done){showRest('この回の休憩は終了しました');return}
  armed=true;keepAwake();await playEvent(e);
 }
 function syncNotices(){
@@ -381,7 +399,7 @@ document.addEventListener('click',async e=>{
  if(b.dataset.tab||b.id==='helpBell'){tab=b.dataset.tab||'notice';render();window.scrollTo(0,0);return}
  if(b.hasAttribute('data-close')){closeForm();return}
  if(b.id==='closePlay'||b.id==='skipPlay'){await finishPlay(false);return}
- if(b.id==='backHome'){$('#rest').hidden=true;tab='home';render();return}
+ if(b.id==='restReturn'){$('#rest').hidden=true;tab=d.returnTab;render();return}
  if(b.id==='aspectBtn'&&layoutVideo){const tall=!$('#playDialog').classList.contains('tall');setTall(tall);localStorage.setItem('hitoiki.aspect.'+layoutVideo,tall?'tall':'wide');return}
  if(b.id==='startMovie'){await manualStart();return}
  switch(act){
@@ -398,6 +416,13 @@ document.addEventListener('click',async e=>{
  case 'newSingle':beginEditor(true);break;
  case 'newList':case 'newDraftList':beginEditor(false);break;
  case 'editList':beginEditor(false,id);break;
+ case 'playItem':{
+   if(playing||starting||finishing)break;
+   const list=getList(id),item=list?.items.find(i=>i.id===d.item);
+   if(!item)throw Error('この曲・動画はリストから削除されています。');
+   await openVideo(item,{playlistName:list.name});
+   break;
+ }
  case 'backVideo':editor=null;chooseVideos();break;
  case 'addLink':addLink();break;
  case 'up':case 'down':{const j=n+(act==='up'?-1:1);if(j>=0&&j<editor.items.length)[editor.items[n],editor.items[j]]=[editor.items[j],editor.items[n]];showEditor();break}
