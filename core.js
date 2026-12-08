@@ -22,6 +22,20 @@
   function applies(plan, date) {
     return plan.date ? plan.date===dateKey(date) : plan.days.includes(date.getDay());
   }
+  function instagramLink(input) {
+    let url;
+    try { url = new URL(input.trim()); } catch { return null; }
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.port) return null;
+    if (!['instagram.com', 'www.instagram.com', 'm.instagram.com', 'instagr.am', 'www.instagr.am'].includes(url.hostname)) return null;
+    const origin = 'https://www.instagram.com';
+    if (/^\/share\/(?:(?:reel|p|v|r)\/)?[\w-]+\/?$/.test(url.pathname)) {
+      return origin + url.pathname.replace(/\/?$/, '/');
+    }
+    const post = url.pathname.match(/^\/(?:[a-zA-Z0-9._]+\/)?(reels?|p|tv)\/([a-zA-Z0-9_-]+)\/?$/);
+    if (!post) return null;
+    const type = post[1].startsWith('reel') ? 'reel' : 'p';
+    return origin + '/' + type + '/' + post[2] + '/';
+  }
   function events(plans,base,number=1) {
     const result=[];
     for(let offset=0;offset<number;offset++){
@@ -72,5 +86,5 @@
     if(days.join()==='6,0') return '土日';
     return '毎週 '+days.map(d=>DAYS[d]).join('・');
   }
-  root.MoveCore={DAYS,pad,dateKey,timeKey,validTime,videoId,applies,events,draw,reserve,summary};
+  root.MoveCore={DAYS,pad,dateKey,timeKey,validTime,videoId,instagramLink,applies,events,draw,reserve,summary};
 })(typeof module==='object' ? module.exports : window);

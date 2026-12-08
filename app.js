@@ -1,5 +1,5 @@
 'use strict';
-const {DAYS,dateKey,timeKey,validTime,videoId,events,reserve,summary}=MoveCore;
+const {DAYS,dateKey,timeKey,validTime,videoId,instagramLink,events,reserve,summary}=MoveCore;
 const $=s=>document.querySelector(s);
 const h=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>crypto.randomUUID();
@@ -13,7 +13,10 @@ const getList=id=>state.lists.find(l=>l.id===id);
 const listFor=p=>getList(p.list);
 const planFor=e=>state.plans.find(p=>p.id===e.plan);
 const labelOf=p=>listFor(p)?.name||'休憩の再生項目';
-const videoLabel=i=>i.kind==='file'?(i.audio?'音楽':'保存動画'):'YouTube';
+const videoLabel=item=>{
+ if(item.kind==='file')return item.audio?'音楽':'保存動画';
+ return item.kind==='instagram'?'Instagram':'YouTube';
+};
 const clockDay=(day)=>{const d=new Date(day+'T12:00');return (d.getMonth()+1)+'/'+d.getDate()+'（'+DAYS[d.getDay()]+'）'};
 function toast(msg){$('#toast').textContent=msg;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').textContent='',4100)}
 function showError(e){const message=e?.name==='QuotaExceededError'?'保存容量が足りません。小さいファイルでお試しください。':(e?.message||String(e));const el=$('#formDialog[open] .inlineError');if(el)el.textContent=message;else toast(message)}
@@ -137,15 +140,18 @@ function showEditor(){
  openForm(ed.single?'1曲・1本を選ぶ':'再生リストを編集',(ed.single?'':'<label class="labels" for="listName">リスト名</label><input id="listName" placeholder="例：勉強の合間に聴く音楽" maxlength="80" value="'+h(ed.name)+'">')+
  '<ol class="items">'+ed.items.map((i,n)=>'<li><small>'+ (n+1)+' · '+videoLabel(i)+'</small><input data-itemtitle="'+i.id+'" aria-label="曲名・動画名" maxlength="120" value="'+h(i.title)+'"><div class="btnrow">'+(!ed.single?button('up','上へ','textBtn','data-index="'+n+'" '+(n?'':'disabled'))+button('down','下へ','textBtn','data-index="'+n+'" '+(n===ed.items.length-1?'disabled':'')):'')+button('removeItem','取り除く','textBtn','data-index="'+n+'"')+'</div></li>').join('')+'</ol>'+
  (ed.single&&!ed.items.length?playlistItemPicker():'')+
- (!ed.single||!ed.items.length?'<label class="labels" for="urlField">YouTubeのリンク</label><div class="row"><input id="urlField" type="url" inputmode="url" placeholder="https://youtu.be/…">'+button('addLink','追加','soft')+'</div><label class="labels" for="fileField">音楽・動画ファイルを選択</label><input id="fileField" type="file" accept="audio/*,video/*,.mp3,.m4a,.aac,.wav,.flac,.ogg,.aiff,.mov,.m4v,.mp4" '+(ed.single?'':'multiple')+'><p class="hint">選んだファイルはこの端末に保存します。</p>':'')+
+ (!ed.single||!ed.items.length?'<label class="labels" for="urlField">YouTube・Instagramのリンク</label><div class="row"><input id="urlField" type="url" inputmode="url" placeholder="動画のリンクを貼り付け">'+button('addLink','追加','soft')+'</div><label class="labels" for="fileField">音楽・動画ファイルを選択</label><input id="fileField" type="file" accept="audio/*,video/*,.mp3,.m4a,.aac,.wav,.flac,.ogg,.aiff,.mov,.m4v,.mp4" '+(ed.single?'':'multiple')+'><p class="hint">選んだファイルはこの端末に保存します。</p>':'')+
  button('saveList',draft?(ed.single?'これを使う':'このリストを使う'):'リストを保存','primary wide')+(draft?button('backVideo','音楽・動画の選択に戻る','textBtn wide'):'')+
  (!draft&&getList(ed.id)?button('deleteList','このリストを削除','danger wide'):''));
 }
 function addLink(redraw=true){
- const input=$('#urlField'),v=videoId(input?.value||'');
- if(!v)throw Error('YouTubeの動画の共有リンクを貼り付けてください。');
- if(editor.items.some(i=>i.yt===v))throw Error('この動画はすでに追加されています。');
- editor.items.push({id:uid(),kind:'yt',yt:v,portrait:new URL(input.value.trim()).pathname.startsWith('/shorts/')?true:undefined,title:'YouTube動画 '+(editor.items.length+1)});input.value='';
+ const input=$('#urlField'),url=input.value.trim();
+ const yt=videoId(url),instagram=instagramLink(url);
+ if(!yt&&!instagram)throw Error('YouTubeの動画、またはInstagramのリール・投稿のリンクを貼り付けてください。');
+ const media=yt?{kind:'yt',yt,portrait:new URL(url).pathname.startsWith('/shorts/')||undefined}:{kind:'instagram',instagram};
+ if(editor.items.some(item=>yt?item.yt===yt:item.instagram===instagram))throw Error('この動画はすでに追加されています。');
+ editor.items.push({...media,id:uid(),title:videoLabel(media)+'動画 '+(editor.items.length+1)});
+ input.value='';
  if(redraw)showEditor();
 }
 function validateList(){
@@ -182,7 +188,7 @@ async function savePlan(){
  if(state.synced!==null)afterChangeNotice();else toast('予定を登録しました。');
 }
 function afterChangeNotice(){openForm('予定を更新しました','<p class="hint">変更をiPhoneの通知にも反映できます。</p>'+button('sync','通知に反映する','primary wide')+button('later','あとで','outline wide'))}
-const movie=$('#movie'), mount=$('#ytMount');
+const movie=$('#movie'), mount=$('#embedMount');
 async function keepAwake(){if(!armed||document.hidden||wake||!navigator.wakeLock)return;try{const lock=await navigator.wakeLock.request('screen');wake=lock;lock.addEventListener('release',()=>{if(wake===lock)wake=null})}catch{}}
 function primeVideo(){
  if(playing)return;
@@ -242,7 +248,8 @@ function clearPlayer(){
  launchToken++;layoutVideo=null;setTall(false);$('#aspectBtn').hidden=true;$('#dueCue').hidden=true; if(yt){try{yt.destroy()}catch{}yt=null}mount.replaceChildren();mount.hidden=true;
  movie.onended=movie.onerror=movie.onplaying=null;movie.pause();movie.removeAttribute('poster');movie.removeAttribute('src');movie.load();movie.hidden=true;
  if(activeUrl)URL.revokeObjectURL(activeUrl);activeUrl=null;
- $('#startMovie').hidden=true;$('#ytOutside').hidden=true;$('#playNote').textContent='';
+ $('#startMovie').hidden=true;$('#outsideLink').hidden=true;$('#outsideLink').removeAttribute('href');$('#playNote').textContent='';
+ $('#skipPlay').textContent='待機画面に戻る';
 }
 let finishing=false;
 async function finishPlay(done){
@@ -271,8 +278,29 @@ function youtubeAPI(){
 function manualPlay(text='「再生する」を押してください。'){
  $('#playNote').textContent=text;$('#startMovie').hidden=false;
 }
+function outsideLink(url,label){
+ const link=$('#outsideLink');
+ link.href=url;link.textContent=label;link.hidden=false;
+}
+function openInstagram(video){
+ const url=instagramLink(video.instagram);
+ if(!url)throw Error('Instagramの投稿リンクを登録し直してください。');
+ outsideLink(url,'Instagramで開く');
+ $('#skipPlay').textContent='見終わったので待機画面へ';
+ if(new URL(url).pathname.startsWith('/share/')){
+   $('#playNote').textContent='この共有リンクは「Instagramで開く」から再生できます。見終わったらAIMAに戻ってください。';
+   return;
+ }
+ setTall(true);
+ const frame=document.createElement('iframe');
+ frame.title='Instagram · '+video.title;
+ frame.allowFullscreen=true;
+ frame.src=url+'embed/';
+ mount.replaceChildren(frame);mount.hidden=false;
+ $('#playNote').textContent='投稿をタップして再生してください。表示されないときは「Instagramで開く」を使えます。';
+}
 async function openVideo(video,e,scheduled=false){
- clearPlayer();playing=e;const token=launchToken;
+ clearPlayer();playing={...e,kind:video.kind};const token=launchToken;
  $('#rest').hidden=true;$('#playTitle').textContent=video.title;$('#playContext').textContent=(e.playlistName||(e.preview?'試し再生':e.time+' の休憩'))+' · '+videoLabel(video);
  if(video.kind==='yt'){
    layoutVideo=video.yt;
@@ -283,7 +311,9 @@ async function openVideo(video,e,scheduled=false){
  if(!$('#playDialog').open)$('#playDialog').showModal();
  if(scheduled){$('#dueCue').hidden=false;soundChime()}
  try{
-   if(video.kind==='file'){
+   if(video.kind==='instagram'){
+     openInstagram(video);
+   }else if(video.kind==='file'){
      const blob=await request(db.transaction('videos').objectStore('videos').get(video.id));
      if(token!==launchToken)return;if(!blob)throw Error(e.playlistName?'ファイルが見つかりません。再生リストの編集から追加し直してください。':'ファイルが見つかりません。予定の編集から選び直してください。');
      if(video.audio)movie.poster='aima-peach-512.png';
@@ -304,7 +334,7 @@ async function openVideo(video,e,scheduled=false){
          onError:ev=>{if(token!==launchToken)return;$('#startMovie').hidden=true;
            if([101,150].includes(ev.data)){
              $('#playNote').textContent='この動画はYouTube内でのみ再生できます。外で再生したときは、終了後に手動で戻ってください。';
-             $('#ytOutside').href='https://www.youtube.com/watch?v='+encodeURIComponent(video.yt);$('#ytOutside').hidden=false;
+             outsideLink('https://www.youtube.com/watch?v='+encodeURIComponent(video.yt),'YouTubeで開く');
            }else $('#playNote').textContent=ev.data===100?'動画は非公開または削除されています。':'YouTubeプレーヤーを利用できません。通信環境と動画を確認してください。';
          }
        }
@@ -398,7 +428,7 @@ document.addEventListener('click',async e=>{
  try{
  if(b.dataset.tab||b.id==='helpBell'){tab=b.dataset.tab||'notice';render();window.scrollTo(0,0);return}
  if(b.hasAttribute('data-close')){closeForm();return}
- if(b.id==='closePlay'||b.id==='skipPlay'){await finishPlay(false);return}
+ if(b.id==='closePlay'||b.id==='skipPlay'){await finishPlay(b.id==='skipPlay'&&playing?.kind==='instagram');return}
  if(b.id==='restReturn'){$('#rest').hidden=true;tab=d.returnTab;render();return}
  if(b.id==='aspectBtn'&&layoutVideo){const tall=!$('#playDialog').classList.contains('tall');setTall(tall);localStorage.setItem('hitoiki.aspect.'+layoutVideo,tall?'tall':'wide');return}
  if(b.id==='startMovie'){await manualStart();return}
